@@ -1,44 +1,28 @@
-# Aurora Borealis Detector for ESP32
+# Aurora Borealis Monitor for ESP32
 
-This project is an Aurora Borealis detector for the ESP32 microcontroller. The built-in LED on the ESP32 board will blink if there's a higher chance of seeing the Aurora Borealis in Helsinki, Finland. The detector checks for Aurora Borealis every 15 minutes.
+A Wi-Fi monitor for aurora alerts using the built-in LED, no display or server required. It reads NOAA SWPC's one-minute [estimated planetary Kp feed](https://services.swpc.noaa.gov/json/planetary_k_index_1m.json). Kp is a global activity indicator, not a local forecast or a sighting. For Helsinki, also check local cloud cover, darkness and [FMI's aurora service](https://en.ilmatieteenlaitos.fi/auroras-and-space-weather).
 
-## Prerequisites
-- ESP32 development board
-- Arduino IDE
-- Access to a Wi-Fi network
+## Install
 
-## Libraries
+1. Install the **esp32 by Espressif Systems** board package (tested with **3.3.5**) and **ArduinoJson 6.21.5** from the Arduino IDE Library Manager.
+2. In the `Esp32_Aurora` folder, copy `Settings.example.h` to `Settings.h` and set your 2.4 GHz Wi-Fi credentials. The local file is ignored by Git; do not share firmware built with real credentials.
+3. Open `Esp32_Aurora/Esp32_Aurora.ino`, select your ESP32 board and serial port, and upload. The default LED is active-high GPIO 2; change `LedPin` and `LedActiveHigh` for boards wired differently. Addressable RGB LEDs are not supported.
+4. Open Serial Monitor at **115200 baud**. Once Wi-Fi and time sync work, the first Kp reading appears. A short flash every two seconds means the latest fresh reading meets the configured threshold (default **Kp 5**). LED off means no active alert, including when no fresh data is available; check serial output to distinguish these cases.
 
-Make sure to install the following libraries in the Arduino IDE:
+The ESP32 clocks itself via NTP before using HTTPS with certificate validation. It polls every 15 minutes by default, retries failed HTTP/data requests after one minute, and attempts to reconnect after Wi-Fi loss. It ignores readings older than 30 minutes or more than two minutes in the future. If NOAA changes its TLS chain, update the trusted public roots in `NoaaTrustRoots.h` rather than disabling validation. Allow outbound HTTPS and NTP on your network.
 
-- WiFi (included with the ESP32 package)
-- HTTPClient (included with the ESP32 package)
-- ArduinoJson (install from the Library Manager)
+## Build and test
 
-## Setup
-1. Open the Aurora Borealis Detector script in the Arduino IDE.
-2. Replace your_SSID and your_PASSWORD in the script with your Wi-Fi credentials.
-3. Connect the ESP32 board to your computer using a USB cable.
-4. In the Arduino IDE, select the appropriate board and port for your ESP32 board.
-5. Upload the script to your ESP32 board.
+```sh
+arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core install esp32:esp32@3.3.5 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli lib install ArduinoJson@6.21.5
+arduino-cli compile --fqbn esp32:esp32:esp32 Esp32_Aurora
 
-## Usage
+g++ -std=c++17 -Wall -Wextra -Werror -I /path/to/ArduinoJson/src tests/feed_test.cpp -o /tmp/aurora-feed-test
+/tmp/aurora-feed-test
+```
 
-After uploading the script, the ESP32 will automatically connect to your Wi-Fi network and start checking for Aurora Borealis every 15 minutes.
+The sketch reads the response incrementally into a bounded per-record buffer and uses a fixed-capacity JSON document; it does not allocate a buffer for the full NOAA feed. The tests cover time parsing, record ordering, stale/future data, invalid fields, malformed/truncated responses, and size limits. Use the partition layout selected for your board when checking the final app size.
 
-* If there's a higher chance of seeing the Aurora Borealis, the built-in LED will blink.
-* If there's a low chance of seeing the Aurora Borealis, the built-in LED will remain off.
-
-To monitor the K-index values and the detector's status, open the Serial Monitor in the Arduino IDE. The K-index values and the status messages will be printed there.
-
-## Customization
-
-To change the time interval between checks or to adapt the project for a different location, modify the following variables in the script:
-
-* kIndexThreshold: Adjust this value to change the K-index threshold for detecting the Aurora Borealis.
- 
-* delay(): Change the value in the delay() function at the end of the loop() to set a different time interval between checks (in milliseconds). For example, delay(1800000) would set a 30-minute interval between checks.
-
-## API
-
-The project uses the Aurora API provided by the National Oceanic and Atmospheric Administration (NOAA) Space Weather Prediction Center. The API provides the estimated planetary K-index, which is a measure of geomagnetic activity. In general, higher K-index values indicate better chances of seeing the Aurora Borealis.
+Measured with the generic ESP32 Dev Module target (`esp32:esp32:esp32`), its default partition layout and dummy Wi-Fi credentials: **1,042,627 of 1,310,720 bytes (79%)** of application flash and **47,136 of 327,680 bytes (14%)** of statically allocated RAM. Wi-Fi/TLS heap usage is not included in the static RAM figure. The firmware was compiled, and the parser was tested with a live NOAA response, but no physical board was available for a Wi-Fi, TLS or LED test.
